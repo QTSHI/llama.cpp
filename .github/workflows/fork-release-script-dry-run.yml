@@ -41,9 +41,10 @@ jobs:
             exec __REAL_GH__ "$@"
           fi
 
-          # The endpoint already names the repository. GITHUB_REPOSITORY makes
-          # the job token look up that other repo and the API returns 404.
+          # The endpoint already names the repository. Drop the Actions override
+          # before the HTTP call so the job token is not aimed at that other repo.
           unset GITHUB_REPOSITORY GH_REPO
+          echo "gh api $*" >&2
 
           if [[ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]]; then
             if __REAL_GH__ "$@"; then
@@ -142,7 +143,16 @@ jobs:
           ENDSH
           chmod +x "${RUNNER_TEMP}/bin/gh"
           echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
-          PATH="${RUNNER_TEMP}/bin:${PATH}" gh api repos/ggml-org/llama.cpp/releases/tags/b12909 --jq .tag_name
+          export PATH="${RUNNER_TEMP}/bin:${PATH}"
+          gh api repos/ggml-org/llama.cpp/releases/tags/b12909 --jq .tag_name
+          # Do this before make-release-checks.sh clones upstream ggml and
+          # make-release-desc.sh fetches tags. After those git commands the
+          # release API returns 404 from this runner.
+          major="$(sed -n 's/.*LLAMA_VERSION_MAJOR \([0-9]*\).*/\1/p' CMakeLists.txt)"
+          minor="$(sed -n 's/.*LLAMA_VERSION_MINOR \([0-9]*\).*/\1/p' CMakeLists.txt)"
+          patch="$(sed -n 's/.*LLAMA_VERSION_PATCH \([0-9]*\).*/\1/p' CMakeLists.txt)"
+          version="v${major}.${minor}.${patch}"
+          GITHUB_REPOSITORY=ggml-org/llama.cpp bash scripts/attach-nightly-assets.sh --dry-run b12909 "${version}"
 
       - name: Run release checks
         id: checks
@@ -158,11 +168,6 @@ jobs:
       - name: Generate release description
         id: desc
         run: bash scripts/make-release-desc.sh "${{ steps.checks.outputs.version }}"
-
-      - name: Dry-run attach nightly assets
-        env:
-          GITHUB_REPOSITORY: ggml-org/llama.cpp
-        run: bash scripts/attach-nightly-assets.sh --dry-run b12909 "${{ steps.checks.outputs.version }}"
 
       - name: Dry run result
         run: |
