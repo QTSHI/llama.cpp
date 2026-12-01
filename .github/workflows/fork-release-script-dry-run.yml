@@ -37,8 +37,13 @@ jobs:
           set -euo pipefail
 
           if [[ "${1:-}" != "api" ]]; then
+            unset GITHUB_REPOSITORY GH_REPO
             exec __REAL_GH__ "$@"
           fi
+
+          # The endpoint already names the repository. GITHUB_REPOSITORY makes
+          # the job token look up that other repo and the API returns 404.
+          unset GITHUB_REPOSITORY GH_REPO
 
           if [[ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]]; then
             if __REAL_GH__ "$@"; then
@@ -157,14 +162,7 @@ jobs:
       - name: Dry-run attach nightly assets
         env:
           GITHUB_REPOSITORY: ggml-org/llama.cpp
-        run: |
-          version="${{ steps.checks.outputs.version }}"
-          if ! bash scripts/attach-nightly-assets.sh --dry-run b12909 "${version}"; then
-            echo "Nightly dry-run failed. Retrying with the runner gh client."
-            export PATH="/usr/bin:/bin"
-            hash -r
-            bash scripts/attach-nightly-assets.sh --dry-run b12909 "${version}"
-          fi
+        run: bash scripts/attach-nightly-assets.sh --dry-run b12909 "${{ steps.checks.outputs.version }}"
 
       - name: Dry run result
         run: |
