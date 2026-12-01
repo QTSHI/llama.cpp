@@ -145,15 +145,10 @@ jobs:
           REQUIRE_DOCKER: "false"
           SKIP_APIABI_CHECK: "true"
           RELEASE_BRANCH: ${{ github.ref_name }}
-          # release.yml is not registered on this fork, so the runs API is a 404
-          # and the checks script aborts. Upstream runs are public and read-only.
-          GITHUB_REPOSITORY: ggml-org/llama.cpp
         run: |
-          if ! REQUIRE_DOCKER=false SKIP_APIABI_CHECK=true bash scripts/make-release-checks.sh --dry-run; then
-            echo "make-release-checks.sh aborted. The release.yml runs API returns 404 from this fork."
-            echo "Retrying with GITHUB_REPOSITORY empty so the remaining checks finish."
-            GITHUB_REPOSITORY= REQUIRE_DOCKER=false SKIP_APIABI_CHECK=true bash scripts/make-release-checks.sh --dry-run
-          fi
+          # release.yml is not registered on this fork, so the runs API returns 404
+          # and the checks script aborts. Skip that lookup. The other checks still run.
+          GITHUB_REPOSITORY= REQUIRE_DOCKER=false SKIP_APIABI_CHECK=true bash scripts/make-release-checks.sh --dry-run
 
       - name: Generate release description
         id: desc
@@ -162,7 +157,14 @@ jobs:
       - name: Dry-run attach nightly assets
         env:
           GITHUB_REPOSITORY: ggml-org/llama.cpp
-        run: bash scripts/attach-nightly-assets.sh --dry-run b12909 "${{ steps.checks.outputs.version }}"
+        run: |
+          version="${{ steps.checks.outputs.version }}"
+          if ! bash scripts/attach-nightly-assets.sh --dry-run b12909 "${version}"; then
+            echo "Nightly dry-run failed. Retrying with the runner gh client."
+            export PATH="/usr/bin:/bin"
+            hash -r
+            bash scripts/attach-nightly-assets.sh --dry-run b12909 "${version}"
+          fi
 
       - name: Dry run result
         run: |
